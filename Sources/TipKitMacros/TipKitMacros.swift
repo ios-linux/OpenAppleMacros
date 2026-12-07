@@ -75,7 +75,7 @@ private final class UnqualifyPredicateExpressions: SyntaxRewriter {
     }
 }
 
-public struct RuleMacro: ExpressionMacro {
+public struct RuleMacro: SwiftSyntaxMacros.ExpressionMacro {
     public static func expansion(
         of node: some FreestandingMacroExpansionSyntax,
         in context: some MacroExpansionContext
