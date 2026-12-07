@@ -79,6 +79,31 @@ private func declHasStoredVar(_ decl: some DeclGroupSyntax, named name: String) 
     return false
 }
 
+private func availabilityPrefix(of declaration: some DeclGroupSyntax) -> String {
+    declaration.attributes.compactMap { $0.as(AttributeSyntax.self) }.filter {
+        $0.attributeName.trimmed.description.split(separator: ".").last == "available"
+    }.map { "\($0.trimmed)\n" }.joined()
+}
+
+private func requestedProtocolNames(_ protocols: [TypeSyntax]) -> Set<String> {
+    Set(protocols.map {
+        let desc = $0.trimmedDescription
+        return desc.split(separator: ".").last.map(String.init) ?? desc
+    })
+}
+
+private func unbackticked(_ value: String) -> String {
+    guard value.count >= 2, value.first == "`", value.last == "`" else { return value }
+    return String(value.dropFirst().dropLast())
+}
+
+private func accessPrefix(of declaration: some DeclGroupSyntax) -> String {
+    declaration.modifiers.first {
+        let k = $0.name.tokenKind
+        return k == .keyword(.public) || k == .keyword(.package)
+    }.map { "\($0.name.trimmed.text) " } ?? ""
+}
+
 // MARK: - @AppIntent(schema:) and @AppIntent(_ traits:)
 
 public struct AppIntentMacro: MemberAttributeMacro, ExtensionMacro {
@@ -102,26 +127,33 @@ public struct AppIntentMacro: MemberAttributeMacro, ExtensionMacro {
         conformingTo protocols: [TypeSyntax],
         in context: some MacroExpansionContext
     ) throws -> [ExtensionDeclSyntax] {
+        let avail = availabilityPrefix(of: declaration)
+        let needed = requestedProtocolNames(protocols)
+        let shouldAdd: (String) -> Bool = { name in needed.isEmpty || needed.contains(name) }
+
         guard let schema = schemaArgumentText(node) else {
-            return [try ExtensionDeclSyntax("extension \(type.trimmed): AppIntents.ToolIntent {}")]
+            guard shouldAdd("ToolIntent") else { return [] }
+            return [try ExtensionDeclSyntax("\(raw: avail)extension \(type.trimmed): AppIntents.ToolIntent {}")]
         }
 
-        var conformances: [String] = ["AppIntents.AppIntent", "AppIntents.AssistantSchemaIntent"]
-        if schema.contains(".system.search") || schema.contains("searchInApp") {
+        var conformances: [String] = []
+        if shouldAdd("AppIntent") { conformances.append("AppIntents.AppIntent") }
+        if shouldAdd("AssistantSchemaIntent") { conformances.append("AppIntents.AssistantSchemaIntent") }
+        if (schema.contains(".system.search") || schema.contains("searchInApp")), shouldAdd("ShowInAppSearchResultsIntent") {
             conformances.append("AppIntents.ShowInAppSearchResultsIntent")
-        } else if schema.contains(".audio.playAudio") || schema.hasSuffix(".play") {
+        } else if (schema.contains(".audio.playAudio") || schema.hasSuffix(".play")), shouldAdd("AudioPlaybackIntent") {
             conformances.append("AppIntents.AudioPlaybackIntent")
-        } else if schema.contains(".open") && declHasStoredVar(declaration, named: "target") {
+        } else if schema.contains(".open") && declHasStoredVar(declaration, named: "target"), shouldAdd("OpenIntent") {
             conformances.append("AppIntents.OpenIntent")
-        } else if schema.contains(".delete") && declHasStoredVar(declaration, named: "entities") {
+        } else if schema.contains(".delete") && declHasStoredVar(declaration, named: "entities"), shouldAdd("DeleteIntent") {
             conformances.append("AppIntents.DeleteIntent")
         }
 
-        let confList = conformances.joined(separator: ", ")
+        let inheritClause = conformances.isEmpty ? "" : ": \(conformances.joined(separator: ", "))"
         return [
             try ExtensionDeclSyntax(
                 """
-                extension \(type.trimmed): \(raw: confList) {
+                \(raw: avail)extension \(type.trimmed)\(raw: inheritClause) {
                     static let __appSchemaIntent = AppIntents.AppSchema(\(raw: schema))
                 }
                 """
@@ -152,21 +184,33 @@ public struct AppEntityMacro: MemberAttributeMacro, ExtensionMacro {
         conformingTo protocols: [TypeSyntax],
         in context: some MacroExpansionContext
     ) throws -> [ExtensionDeclSyntax] {
+        let avail = availabilityPrefix(of: declaration)
         let schema = schemaArgumentText(node) ?? ""
-        var conformances: [String] = ["AppIntents.AppEntity", "AppIntents.AssistantSchemaEntity"]
-        if schema.contains(".files.file") {
-            conformances.append("AppIntents.FileEntity")
+        let needed = requestedProtocolNames(protocols)
+        let shouldAdd: (String) -> Bool = { name in needed.isEmpty || needed.contains(name) }
+
+        var extensions: [ExtensionDeclSyntax] = []
+        if shouldAdd("AppEntity") {
+            extensions.append(
+                try ExtensionDeclSyntax("\(raw: avail)extension \(type.trimmed): AppIntents.AppEntity {}")
+            )
         }
-        let confList = conformances.joined(separator: ", ")
-        return [
+        if schema.contains(".files.file"), shouldAdd("FileEntity") {
+            extensions.append(
+                try ExtensionDeclSyntax("\(raw: avail)extension \(type.trimmed): AppIntents.FileEntity {}")
+            )
+        }
+        let schemaInherit = shouldAdd("AssistantSchemaEntity") ? ": AppIntents.AssistantSchemaEntity" : ""
+        extensions.append(
             try ExtensionDeclSyntax(
                 """
-                extension \(type.trimmed): \(raw: confList) {
+                \(raw: avail)extension \(type.trimmed)\(raw: schemaInherit) {
                     static let __appSchemaEntity = AppIntents.AppSchema(\(raw: schema))
                 }
                 """
             )
-        ]
+        )
+        return extensions
     }
 }
 
@@ -180,11 +224,20 @@ public struct AppEnumMacro: ExtensionMacro {
         conformingTo protocols: [TypeSyntax],
         in context: some MacroExpansionContext
     ) throws -> [ExtensionDeclSyntax] {
+        let avail = availabilityPrefix(of: declaration)
         let schema = schemaArgumentText(node) ?? ""
+        let needed = requestedProtocolNames(protocols)
+        let shouldAdd: (String) -> Bool = { name in needed.isEmpty || needed.contains(name) }
+
+        var conformances: [String] = []
+        if shouldAdd("AppEnum") { conformances.append("AppIntents.AppEnum") }
+        if shouldAdd("AssistantSchemaEnum") { conformances.append("AppIntents.AssistantSchemaEnum") }
+        let inheritClause = conformances.isEmpty ? "" : ": \(conformances.joined(separator: ", "))"
+
         return [
             try ExtensionDeclSyntax(
                 """
-                extension \(type.trimmed): AppIntents.AppEnum, AppIntents.AssistantSchemaEnum {
+                \(raw: avail)extension \(type.trimmed)\(raw: inheritClause) {
                     static let __appSchemaEnum = AppIntents.AppSchema(\(raw: schema))
                 }
                 """
@@ -207,28 +260,74 @@ public struct _UnionValueMacro: ExtensionMacro {
             throw MacroError("@UnionValue can only be applied to an enum")
         }
 
-        let access = enumDecl.modifiers.first {
-            let k = $0.name.tokenKind
-            return k == .keyword(.public) || k == .keyword(.package) || k == .keyword(.internal)
-        }.map { "\($0.name.trimmed.text) " } ?? ""
+        let avail = availabilityPrefix(of: declaration)
+        let access = accessPrefix(of: declaration)
+        let needed = requestedProtocolNames(protocols)
+        let shouldAdd: (String) -> Bool = { name in needed.isEmpty || needed.contains(name) }
 
-        var caseNames: [String] = []
+        struct UnionCase {
+            let name: String
+            let displayName: String
+            let payloadType: String?
+        }
+
+        var cases: [UnionCase] = []
         for member in enumDecl.memberBlock.members {
             if let caseDecl = member.decl.as(EnumCaseDeclSyntax.self) {
                 for elem in caseDecl.elements {
-                    caseNames.append(elem.name.trimmed.text)
+                    let rawName = elem.name.trimmed.text
+                    let payload = elem.parameterClause?.parameters.first?.type.trimmedDescription
+                    cases.append(UnionCase(
+                        name: rawName,
+                        displayName: unbackticked(rawName),
+                        payloadType: payload
+                    ))
                 }
             }
         }
 
-        let casesBody = caseNames.map { "        case \($0)" }.joined(separator: "\n")
-        let caseReps = caseNames.map { "            .\($0): \"\($0)\"" }.joined(separator: ",\n")
         let typeName = type.trimmedDescription
+        let valueTypesBody = cases.compactMap { c -> String? in
+            guard let pt = c.payloadType else { return nil }
+            return "            (\(pt)).self"
+        }.joined(separator: ",\n")
+
+        let asIntentValueBody = cases.map { c -> String in
+            if c.payloadType != nil {
+                return "        case .\(c.name)(let value):\n            return value"
+            } else {
+                return "        case .\(c.name):\n            return \"\(c.displayName)\""
+            }
+        }.joined(separator: "\n")
+
+        let casesBody = cases.map { "        case \($0.name)" }.joined(separator: "\n")
+        let caseReps = cases.map { "            .\($0.name): \"\($0.displayName)\"" }.joined(separator: ",\n")
+
+        var conformances: [String] = []
+        if shouldAdd("_IntentValueRepresentable") { conformances.append("AppIntents._IntentValueRepresentable") }
+        if shouldAdd("AppUnionValue") { conformances.append("AppIntents.AppUnionValue") }
+        let inheritClause = conformances.isEmpty ? "" : ": \(conformances.joined(separator: ", "))"
 
         return [
             try ExtensionDeclSyntax(
                 """
-                extension \(type.trimmed): AppIntents._IntentValueRepresentable, AppIntents.AppUnionValue {
+                \(raw: avail)extension \(type.trimmed)\(raw: inheritClause) {
+                    \(raw: access)typealias ValueType = Self
+                    \(raw: access)typealias UnwrappedType = Self
+                    \(raw: access)typealias Specification = AppIntents.EmptyResolverSpecification<Self>
+
+                    nonisolated \(raw: access)static var allIntentValueTypes: [any AppIntents._IntentValue.Type] {
+                        [
+                \(raw: valueTypesBody)
+                        ]
+                    }
+
+                    nonisolated \(raw: access)var asIntentValue: any AppIntents._IntentValue {
+                        switch self {
+                \(raw: asIntentValueBody)
+                        }
+                    }
+
                     \(raw: access)enum Cases: String, AppIntents.AppUnionValueCasesProviding {
                         \(raw: access)typealias UnionValue = \(raw: typeName)
                 \(raw: casesBody)
@@ -268,15 +367,22 @@ public struct AssistantIntentMacro: MemberAttributeMacro, ExtensionMacro {
         conformingTo protocols: [TypeSyntax],
         in context: some MacroExpansionContext
     ) throws -> [ExtensionDeclSyntax] {
+        let avail = availabilityPrefix(of: declaration)
         let schema = schemaArgumentText(node) ?? ""
-        var conformances = ["AppIntents.AssistantSchemaIntent"]
-        if schema.contains(".system.search") {
+        let needed = requestedProtocolNames(protocols)
+        let shouldAdd: (String) -> Bool = { name in needed.isEmpty || needed.contains(name) }
+
+        var conformances: [String] = []
+        if shouldAdd("AssistantSchemaIntent") { conformances.append("AppIntents.AssistantSchemaIntent") }
+        if schema.contains(".system.search"), shouldAdd("ShowInAppSearchResultsIntent") {
             conformances.append("AppIntents.ShowInAppSearchResultsIntent")
         }
+        let inheritClause = conformances.isEmpty ? "" : ": \(conformances.joined(separator: ", "))"
+
         return [
             try ExtensionDeclSyntax(
                 """
-                extension \(type.trimmed): \(raw: conformances.joined(separator: ", ")) {
+                \(raw: avail)extension \(type.trimmed)\(raw: inheritClause) {
                     static let __assistantSchemaIntent = AppIntents.AssistantSchema(\(raw: schema))
                 }
                 """
@@ -305,16 +411,28 @@ public struct AssistantEntityMacro: MemberAttributeMacro, ExtensionMacro {
         conformingTo protocols: [TypeSyntax],
         in context: some MacroExpansionContext
     ) throws -> [ExtensionDeclSyntax] {
+        let avail = availabilityPrefix(of: declaration)
         let schema = schemaArgumentText(node) ?? ""
-        return [
+        let needed = requestedProtocolNames(protocols)
+        let shouldAdd: (String) -> Bool = { name in needed.isEmpty || needed.contains(name) }
+
+        var extensions: [ExtensionDeclSyntax] = []
+        if shouldAdd("AppEntity") {
+            extensions.append(
+                try ExtensionDeclSyntax("\(raw: avail)extension \(type.trimmed): AppIntents.AppEntity {}")
+            )
+        }
+        let schemaInherit = shouldAdd("AssistantSchemaEntity") ? ": AppIntents.AssistantSchemaEntity" : ""
+        extensions.append(
             try ExtensionDeclSyntax(
                 """
-                extension \(type.trimmed): AppIntents.AppEntity, AppIntents.AssistantSchemaEntity {
+                \(raw: avail)extension \(type.trimmed)\(raw: schemaInherit) {
                     static let __assistantSchemaEntity = AppIntents.AssistantSchema(\(raw: schema))
                 }
                 """
             )
-        ]
+        )
+        return extensions
     }
 }
 
@@ -326,11 +444,16 @@ public struct AssistantEnumMacro: ExtensionMacro {
         conformingTo protocols: [TypeSyntax],
         in context: some MacroExpansionContext
     ) throws -> [ExtensionDeclSyntax] {
+        let avail = availabilityPrefix(of: declaration)
         let schema = schemaArgumentText(node) ?? ""
+        let needed = requestedProtocolNames(protocols)
+        let shouldAdd: (String) -> Bool = { name in needed.isEmpty || needed.contains(name) }
+
+        let inheritClause = shouldAdd("AssistantSchemaEnum") ? ": AppIntents.AssistantSchemaEnum" : ""
         return [
             try ExtensionDeclSyntax(
                 """
-                extension \(type.trimmed): AppIntents.AssistantSchemaEnum {
+                \(raw: avail)extension \(type.trimmed)\(raw: inheritClause) {
                     static let __assistantSchemaEnum = AppIntents.AssistantSchema(\(raw: schema))
                 }
                 """
