@@ -248,6 +248,12 @@ public struct AppEnumMacro: ExtensionMacro {
 
 // MARK: - @UnionValue (plugin type name: `_UnionValueMacro`)
 
+private struct UnionCase {
+    let name: String
+    let displayName: String
+    let payloadType: String?
+}
+
 public struct _UnionValueMacro: ExtensionMacro {
     public static func expansion(
         of node: AttributeSyntax,
@@ -264,12 +270,6 @@ public struct _UnionValueMacro: ExtensionMacro {
         let access = accessPrefix(of: declaration)
         let needed = requestedProtocolNames(protocols)
         let shouldAdd: (String) -> Bool = { name in needed.isEmpty || needed.contains(name) }
-
-        struct UnionCase {
-            let name: String
-            let displayName: String
-            let payloadType: String?
-        }
 
         var cases: [UnionCase] = []
         for member in enumDecl.memberBlock.members {
