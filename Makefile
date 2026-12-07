@@ -1,6 +1,6 @@
 STRIP ?= strip
 
-MACRO_MODULES = $(notdir $(wildcard Sources/*Macros))
+MACRO_MODULES = $(sort $(notdir $(wildcard Sources/*Macros)))
 
 ARCHS = x86_64 aarch64
 

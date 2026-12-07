@@ -4,6 +4,13 @@ import PackageDescription
 
 let macroTargets: [Target] = [
     .target(
+        name: "AppIntentsMacros",
+        dependencies: [
+            "OpenAppleMacrosBase",
+            .product(name: "SwiftSyntaxBuilder", package: "swift-syntax"),
+        ],
+    ),
+    .target(
         name: "FoundationModelsMacros",
         dependencies: [
             "OpenAppleMacrosBase",
@@ -38,6 +45,14 @@ let macroTargets: [Target] = [
     .target(
         name: "SwiftDataMacros",
         dependencies: ["OpenAppleMacrosBase"],
+    ),
+    .target(
+        name: "TipKitMacros",
+        dependencies: [
+            "OpenAppleMacrosBase",
+            "FoundationMacros",
+            .product(name: "SwiftSyntaxBuilder", package: "swift-syntax"),
+        ],
     ),
 ]
 

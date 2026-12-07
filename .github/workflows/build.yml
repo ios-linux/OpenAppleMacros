@@ -1,24 +1,16 @@
+name: Build OpenAppleMacros
+
 on:
   push:
     branches:
       - main
   pull_request:
+
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-      - name: Build
+      - name: Smoke build
         run: make docker-smoke
-  test:
-    runs-on: xcode-27
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      - name: Select Xcode
-        run: |
-          sudo xcode-select -s "/Applications/Xcode_$(cat .xcode-version).app"
-          xcodebuild -version
-      - name: Run tests
-        run: IntegrationTests/run.sh

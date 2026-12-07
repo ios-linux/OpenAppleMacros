@@ -1,29 +1,49 @@
+name: Release OpenAppleMacros
+
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (e.g. v1.5.0-x86sim.1)
+        required: true
+        type: string
+
 permissions:
   contents: write
+
 jobs:
   build:
     strategy:
       matrix:
         arch: [x86_64, aarch64]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-      - name: Build server
+      - name: Build static Linux OpenAppleMacrosServer (${{ matrix.arch }})
         run: |
           make docker ARCHS=${{ matrix.arch }}
-      - name: Upload server
+          mkdir -p dist/pkg
+          cp -a output/built/OpenAppleMacrosServer-${{ matrix.arch }} dist/pkg/OpenAppleMacrosServer
+          chmod 755 dist/pkg/OpenAppleMacrosServer
+          python3 -c 'import glob, json, os; mods = sorted(os.path.basename(p) for p in glob.glob("Sources/*Macros")); json.dump({"plugins": mods}, open("dist/pkg/info.json", "w"), indent=2)'
+          cat dist/pkg/info.json
+          tar -C dist/pkg -czf dist/OpenAppleMacrosServer-${{ matrix.arch }}.tar.gz OpenAppleMacrosServer info.json
+          sha256sum dist/OpenAppleMacrosServer-${{ matrix.arch }}.tar.gz
+      - name: Upload server tarball
         uses: actions/upload-artifact@v4
         with:
           name: server-${{ matrix.arch }}
-          path: output/built/OpenAppleMacrosServer-${{ matrix.arch }}
+          path: |
+            dist/OpenAppleMacrosServer-${{ matrix.arch }}.tar.gz
+            output/built/OpenAppleMacrosServer-${{ matrix.arch }}
+
   create-release:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -32,10 +52,13 @@ jobs:
         with:
           pattern: server-*
           path: servers
-      - name: Create release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="${{ github.ref_name }}"
-          gh release create "$tag" --draft --title "$tag"
-          gh release upload "$tag" servers/**/OpenAppleMacrosServer-*
+          tag="${{ inputs.tag || github.ref_name }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" --clobber servers/**/OpenAppleMacrosServer-*
+          else
+            gh release create "$tag" --title "$tag" --notes "OpenAppleMacrosServer with AppIntentsMacros, FoundationMacros, FoundationModelsMacros, PreviewsMacros, SwiftDataMacros, SwiftUIMacros, and TipKitMacros." servers/**/OpenAppleMacrosServer-*
+          fi
