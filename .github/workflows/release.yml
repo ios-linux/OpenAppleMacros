@@ -56,9 +56,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          shopt -s globstar nullglob
           tag="${{ inputs.tag || github.ref_name }}"
+          files=(servers/**/OpenAppleMacrosServer-*.tar.gz)
+          test "${#files[@]}" -gt 0
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" --clobber servers/**/OpenAppleMacrosServer-*
+            gh release upload "$tag" --clobber "${files[@]}"
           else
-            gh release create "$tag" --title "$tag" --notes "OpenAppleMacrosServer with AppIntentsMacros, FoundationMacros, FoundationModelsMacros, PreviewsMacros, SwiftDataMacros, SwiftUIMacros, and TipKitMacros." servers/**/OpenAppleMacrosServer-*
+            gh release create "$tag" --title "$tag" --notes "OpenAppleMacrosServer with AppIntentsMacros, FoundationMacros, FoundationModelsMacros, PreviewsMacros, SwiftDataMacros, SwiftUIMacros, and TipKitMacros." "${files[@]}"
           fi
