@@ -88,7 +88,8 @@ private func availabilityPrefix(of declaration: some DeclGroupSyntax) -> String 
 private func requestedProtocolNames(_ protocols: [TypeSyntax]) -> Set<String> {
     Set(protocols.map {
         let desc = $0.trimmedDescription
-        return desc.split(separator: ".").last.map(String.init) ?? desc
+        let afterColon = desc.split(separator: ":").last.map(String.init) ?? desc
+        return afterColon.split(separator: ".").last.map(String.init) ?? afterColon
     })
 }
 
@@ -315,6 +316,10 @@ public struct _UnionValueMacro: ExtensionMacro {
                     \(raw: access)typealias ValueType = Self
                     \(raw: access)typealias UnwrappedType = Self
                     \(raw: access)typealias Specification = AppIntents.EmptyResolverSpecification<Self>
+
+                    nonisolated \(raw: access)static var defaultResolverSpecification: AppIntents.EmptyResolverSpecification<Self> {
+                        AppIntents.EmptyResolverSpecification()
+                    }
 
                     nonisolated \(raw: access)static var allIntentValueTypes: [any AppIntents._IntentValue.Type] {
                         [
