@@ -175,7 +175,12 @@ public struct AppEntityMacro: MemberAttributeMacro, ExtensionMacro {
         guard isEligibleStoredInstanceVar(member, excludedAttrs: kEntityExcludedAttrs, skipId: true) else {
             return []
         }
-        return ["@AppIntents.EntityProperty"]
+        // Emit unqualified `@Property` (resolved via `AppEntity.Property = EntityProperty`)
+        // rather than `@AppIntents.EntityProperty`: unqualified member lookup forces Swift to
+        // expand the type's `@attached(extension)` conformance (`extension T: AppEntity`) before
+        // other same-file `@AppEntity` / `@UnionValue` (`Sendable`) types check `_IntentValue`
+        // constraints on properties referencing `T`.
+        return ["@Property"]
     }
 
     public static func expansion(
@@ -406,7 +411,12 @@ public struct AssistantEntityMacro: MemberAttributeMacro, ExtensionMacro {
         guard isEligibleStoredInstanceVar(member, excludedAttrs: kEntityExcludedAttrs, skipId: true) else {
             return []
         }
-        return ["@AppIntents.EntityProperty"]
+        // Emit unqualified `@Property` (resolved via `AppEntity.Property = EntityProperty`)
+        // rather than `@AppIntents.EntityProperty`: unqualified member lookup forces Swift to
+        // expand the type's `@attached(extension)` conformance (`extension T: AppEntity`) before
+        // other same-file `@AppEntity` / `@UnionValue` (`Sendable`) types check `_IntentValue`
+        // constraints on properties referencing `T`.
+        return ["@Property"]
     }
 
     public static func expansion(
